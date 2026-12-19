@@ -195,6 +195,10 @@ Mini-GPT/
 ├── README.md
 ├── LICENSE
 ├── .gitignore
+├── notebooks/
+│   ├── 01_data_engineering.ipynb
+│   ├── 02_transformer_architecture.ipynb
+│   └── 03_training_pipeline.ipynb
 └── src/
     ├── __init__.py
     ├── model.py
@@ -203,12 +207,13 @@ Mini-GPT/
 
 | File | Description |
 |---|---|
-| `app.py` | Streamlit interface |
-| `src/model.py` | Transformer architecture |
-| `src/inference.py` | Model reconstruction and generation |
+| `app.py` | Streamlit story-generation interface |
+| `src/model.py` | Decoder-only Transformer architecture |
+| `src/inference.py` | Model reconstruction and text generation |
 | `requirements.txt` | Runtime dependencies |
+| `notebooks/` | Dataset engineering, architecture and training notebooks |
 
-Training notebooks, datasets, checkpoints and logs are maintained separately from the source repository.
+Datasets, tokenized data, training checkpoints and logs are maintained separately in Google Drive and are not included in the source repository. The trained inference package is distributed through the GitHub v1.0.0 release.
 
 ## 11. Limitations
 

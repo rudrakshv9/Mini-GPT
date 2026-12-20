@@ -1,5 +1,11 @@
 import os
 import html
+import hashlib
+import shutil
+import tempfile
+import urllib.request
+import zipfile
+
 import streamlit as st
 
 from pathlib import Path
@@ -55,10 +61,122 @@ st.markdown("""
 
 
 # ============================================================
-# MODEL PACKAGE DISCOVERY
+# MODEL PACKAGE DISCOVERY AND DOWNLOAD
 # ============================================================
 
+MODEL_RELEASE_URL = (
+    "https://github.com/rudrakshv9/Mini-GPT/releases/download/"
+    "v1.0.0/mini-gpt-v1.0.0-inference.zip"
+)
+
+MODEL_RELEASE_SHA256 = (
+    "87dc6b8b17f39aaeef861fa614a777c95da15e7ab759af10024764d2008c69ca"
+)
+
+MODEL_CACHE_DIR = Path("/tmp/mini-gpt-v1.0.0")
+
+PACKAGE_FILES = (
+    "model.pt",
+    "config.json",
+    "tokenizer.json",
+    "metadata.json",
+)
+
+ARCHIVE_FILES = tuple(
+    f"inference_package/{filename}" for filename in PACKAGE_FILES
+)
+
+
+def package_is_valid(package_dir):
+    return package_dir.is_dir() and all(
+        (package_dir / filename).is_file()
+        for filename in PACKAGE_FILES
+    )
+
+
+def download_release_package():
+    """Download and verify the published v1.0.0 inference package."""
+
+    cached_package = MODEL_CACHE_DIR / "inference_package"
+
+    if package_is_valid(cached_package):
+        return cached_package
+
+    staging_dir = Path(
+        tempfile.mkdtemp(prefix="mini-gpt-", dir="/tmp")
+    )
+
+    try:
+        archive_path = staging_dir / "model-release.zip"
+
+        request = urllib.request.Request(
+            MODEL_RELEASE_URL,
+            headers={"User-Agent": "Mini-GPT-Streamlit-App"}
+        )
+
+        with urllib.request.urlopen(request, timeout=120) as response:
+            with archive_path.open("wb") as output_file:
+                shutil.copyfileobj(response, output_file)
+
+        digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+
+        if digest != MODEL_RELEASE_SHA256:
+            raise RuntimeError(
+                "The downloaded model archive failed SHA-256 verification."
+            )
+
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            bad_member = archive.testzip()
+
+            if bad_member is not None:
+                raise RuntimeError(
+                    f"The model archive contains a corrupted file: {bad_member}"
+                )
+
+            available_files = set(archive.namelist())
+            missing_files = set(ARCHIVE_FILES) - available_files
+
+            if missing_files:
+                raise RuntimeError(
+                    "The model archive is missing required files: "
+                    + ", ".join(sorted(missing_files))
+                )
+
+            package_dir = staging_dir / "inference_package"
+            package_dir.mkdir()
+
+            # Extract only the expected files.
+            for archive_name, filename in zip(ARCHIVE_FILES, PACKAGE_FILES):
+                destination = package_dir / filename
+
+                with archive.open(archive_name, "r") as source_file:
+                    with destination.open("wb") as target_file:
+                        shutil.copyfileobj(source_file, target_file)
+
+        if not package_is_valid(package_dir):
+            raise RuntimeError(
+                "The downloaded inference package is incomplete."
+            )
+
+        # The ZIP is no longer needed.
+        archive_path.unlink()
+
+        if MODEL_CACHE_DIR.exists():
+            shutil.rmtree(MODEL_CACHE_DIR)
+
+        # Atomic rename within the same filesystem.
+        os.replace(staging_dir, MODEL_CACHE_DIR)
+
+        return cached_package
+
+    except Exception:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+        raise
+
+
+@st.cache_resource
 def locate_package():
+    """Prefer a supplied local package; otherwise fetch the official release."""
 
     candidates = []
 
@@ -69,27 +187,14 @@ def locate_package():
 
     candidates.extend([
         Path(__file__).parent / "outputs" / "inference_package",
-        Path("/content/drive/MyDrive/Mini-GPT-Data/outputs/inference_package")
+        Path("/content/drive/MyDrive/Mini-GPT-Data/outputs/inference_package"),
     ])
 
-    required = (
-        "model.pt",
-        "config.json",
-        "tokenizer.json"
-    )
-
     for candidate in candidates:
-
-        if candidate.is_dir() and all(
-            (candidate / filename).is_file()
-            for filename in required
-        ):
+        if package_is_valid(candidate):
             return candidate
 
-    raise FileNotFoundError(
-        "Inference package not found. Place the package in "
-        "outputs/inference_package or set MINI_GPT_PACKAGE_DIR."
-    )
+    return download_release_package()
 
 
 # ============================================================
